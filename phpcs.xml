@@ -5,7 +5,7 @@
     <!--
         moodle-extra is upstream's deliberate opt-in and is kept: it is strictly
         additive over the base standard. Note it only affects a local `phpcs .`
-        run — moodle-plugin-ci invokes phpcs with a hardcoded `--standard=moodle`,
+        run — moodle-plugin-ci invokes phpcs with a hardcoded standard of moodle,
         which suppresses ruleset auto-discovery, so CI never reads this file.
     -->
     <rule ref="moodle" />
