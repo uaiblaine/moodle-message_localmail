@@ -7,6 +7,12 @@ project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
+  repository: many sites install straight from GitHub. The package for the Moodle plugins
+  directory stays English-only and is built apart.
+
 ## [1.4.0] - 2026-10-29
 
 Version 2026100902. Requires Local Mail 2.18.3 (version 2026102901 or later).
