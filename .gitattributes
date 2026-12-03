@@ -11,9 +11,9 @@
 #
 # LICENSE and COPYING.txt both ship: the plugins directory wants a licence file
 # in the package, and MAH's completeness checker wants COPYING.txt by name.
-# Every lang pack except en stays in git but not in the zip, upstream's four
-# included: the plugins directory accepts only English strings in a package,
-# and translations reach sites through AMOS.
+# Every lang pack ships, upstream's four included: sites install from GitHub
+# downloads and release zips. The plugins directory's English-only package is
+# built on request with `mdl release-check --marketplace`.
 #
 # Verify with:  git check-attr export-ignore -- <path>
 # (a path marked "set" is excluded from the archive; "unspecified" ships).
@@ -27,10 +27,5 @@
 /.phpcsignore         export-ignore
 /CLAUDE.md            export-ignore
 /docs                 export-ignore
-/lang/ca              export-ignore
-/lang/es              export-ignore
-/lang/eu              export-ignore
-/lang/gl              export-ignore
-/lang/pt_br           export-ignore
 /mutations            export-ignore
 /phpcs.xml            export-ignore

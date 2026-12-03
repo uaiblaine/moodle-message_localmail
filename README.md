@@ -98,10 +98,11 @@ https://docs.moodle.org/en/Installing_plugins
 
 ## Translations
 
-The English strings ship in the package. The Catalan, Spanish, Basque and Galician
-translations from upstream and the Brazilian Portuguese translation of this fork are kept
-in this repository (`lang/`) and reach sites through [AMOS](https://lang.moodle.org/), as
-the plugins directory requires; they are left out of the release package.
+The English strings, the Catalan, Spanish, Basque and Galician translations from upstream
+and the Brazilian Portuguese translation of this fork are kept in this repository
+(`lang/`) and ship in its downloads and release zips. Sites that install from the Moodle
+plugins directory, whose packages carry English only, get translations through
+[AMOS](https://lang.moodle.org/).
 
 ## Contributing
 
