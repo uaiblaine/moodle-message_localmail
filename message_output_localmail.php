@@ -110,7 +110,7 @@ class message_output_localmail extends message_output {
             $course = \local_mail\course::get($courseid);
             $recipient = \local_mail\user::get($recipientid);
             $sender = \local_mail\user::get($senderid);
-            if ($sender->deleted) {
+            if ($sender->deleted || self::is_disguised($eventdata->userfrom, $sender)) {
                 /*
                  * A great many genuinely course-scoped notifications are sent from the
                  * noreply or support user — course completion, quiz submission
@@ -120,11 +120,12 @@ class message_output_localmail extends message_output {
                  * course, so substitute the configured account rather than drop it.
                  * local_mail validates nothing about a sender, so the account needs no
                  * enrolment and no capability.
+                 *
+                 * A real account core sent under another name takes the same path, and never
+                 * falls back to itself: with no account configured the notification is skipped.
                  */
                 $substituteid = self::get_system_sender_id();
-                if ($substituteid > 0) {
-                    $sender = \local_mail\user::get($substituteid);
-                }
+                $sender = $substituteid > 0 ? \local_mail\user::get($substituteid) : \local_mail\user::deleted();
             }
         } catch (\local_mail\exception $e) {
             // The course was deleted between queueing and delivery. Nothing to deliver to.
@@ -235,6 +236,13 @@ class message_output_localmail extends message_output {
             $message = \local_mail\message::create($data);
             $message->send($timecreated);
 
+            /*
+             * The sender did not write this mail, and a copy in their Sent folder would list who
+             * was notified: the graders of a submission, to a student the assignment hides them
+             * from. Only the sender's row goes. DELETED_CONTENT would empty the recipient's mail too.
+             */
+            $message->set_deleted($sender, \local_mail\message::DELETED_FOREVER);
+
             if ($hasattachment && $message->attachments < 1) {
                 // Local Mail dropped the file, most likely over its configured maxbytes.
                 debugging('Local Mail delivered a notification without its attachment: ' . $attachname, DEBUG_NORMAL);
@@ -267,7 +275,29 @@ class message_output_localmail extends message_output {
     }
 
     /**
-     * Returns the account configured to stand in for placeholder senders.
+     * Returns whether core sends the notification under a name that is not the account's own.
+     *
+     * Core hides a sender by rewriting the name and the address on the user object and leaving
+     * the id: blind marking in mod_assign, and the badge notice, which carries the
+     * administrator's id under the issuer's name. Local Mail shows the account behind the id, so
+     * it would tell who the sender is. A field the object lacks says nothing: some senders pass
+     * a partial user.
+     *
+     * @param object $userfrom The sender as core handed it over.
+     * @param \local_mail\user $account The account its id belongs to.
+     * @return bool
+     */
+    private static function is_disguised(object $userfrom, \local_mail\user $account): bool {
+        foreach ([...\core_user\fields::get_name_fields(), 'email'] as $field) {
+            if (isset($userfrom->$field) && (string) $userfrom->$field !== $account->$field) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the account configured to stand in for placeholder and disguised senders.
      *
      * Kept deliberately conservative: with no account configured the processor behaves
      * exactly as it did before the setting existed, so an upgrade changes nothing until

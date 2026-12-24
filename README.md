@@ -21,11 +21,19 @@ The sender may be a placeholder. Core sends many genuinely course-scoped notific
 course completion, quiz submission confirmations, analytics insights — from the noreply or
 support user. Set **System sender account** in the plugin settings to the username of an
 account to show as the sender for those; while it is empty they are skipped. The account
-needs no enrolment and no capability, and a copy of each notification is kept in its Sent
-folder, so a dedicated account is preferable to a real person.
+needs no enrolment and no capability. Recipients see it as the author and can reply to it, so
+a dedicated account is preferable to a real person.
 
-One more thing worth knowing: because a notification is delivered as mail, a copy stays in
-the sender's Sent folder, in the same way as any message they send themselves.
+A sender that Moodle disguises is treated the same way. Under blind marking an assignment
+notifies the graders, and later the student, in the name of "Participant 5", and a course badge
+is announced in the issuer's name; both still carry the id of the real account, which Local Mail
+would show. When the name or the address of the sender differs from the account's own, the
+system sender account stands in for it, and **while that setting is empty the notification is
+skipped**: graders of a blind-marked assignment then receive nothing in Local Mail.
+
+A notification leaves no copy in the Sent folder of the account it was sent from. The sender did
+not write it, and a copy would show them who was notified: a student would read there the names
+of the graders an assignment hides.
 
 Every skip above is reported with `debugging()` at developer level, so a site can measure
 what it would lose before reducing the other message outputs.
@@ -60,7 +68,8 @@ Moodle refuses to install the pair.
 
 - `message_localmail/systemsender` (*System sender account*, empty by default): the
   username of the account shown as the sender of course notifications that core sends
-  from a placeholder user such as noreply or support. While it is empty those
+  from a placeholder user such as noreply or support, or under a name that is not the
+  sending account's own (blind marking, course badges). While it is empty those
   notifications are skipped.
 
 Delivery itself is enabled per notification provider under *Site administration >
@@ -68,8 +77,9 @@ General > Messaging > Default notification preferences*.
 
 ## Capabilities
 
-The plugin defines no capabilities. It reads Local Mail's `local/mail:usemail` to decide
-whether a recipient can use mail in the course.
+The plugin defines no capabilities. It delivers to a recipient who can read mail in the course,
+which Local Mail grants with `local/mail:viewmail` or `local/mail:usemail`. To stop deliveries to
+a role, remove both: a holder of either one goes on receiving them.
 
 ## Data stored
 
@@ -78,9 +88,10 @@ provider declares exactly that. Each notification it delivers becomes an ordinar
 Mail message, written through the Local Mail API into Local Mail's own tables
 (`local_mail_messages`, `local_mail_message_users`, `local_mail_message_refs`,
 `local_mail_message_labels`) and file area, with the originating component recorded on
-the message. Those messages stay in the recipient's inbox and in the sender's Sent folder
-until the users delete them or Local Mail's retention policy removes them, and Local
-Mail's privacy provider exports and deletes them on a data request. A data request to
+the message. Those messages stay in the recipient's inbox until the recipient deletes them or
+Local Mail's retention policy removes them. The sending account is recorded as the author, with
+its own copy marked as deleted for good, so it appears in no folder of the sender. Local
+Mail's privacy provider exports and deletes the messages on a data request. A data request to
 this plugin itself therefore exports nothing and a deletion removes nothing.
 
 An attachment is copied into a draft area of the user running the delivery and that draft
