@@ -7,8 +7,26 @@ project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+Version 2026122400.
+
+### Fixed
+
+- **A sender that Moodle disguises is no longer delivered under the real account.** With blind
+  marking on, core sends the graders a notice from "Participant 5" that still carries the
+  student's id, and Local Mail showed the student's name and picture. The same happened to the
+  grader in the notice to the student, and to the administrator in a course badge notice. When
+  the name or the address of the sender differs from the account's own, the *System sender
+  account* now stands in for it; while that setting is empty the notification is skipped and
+  reported with `debugging()`. Messages delivered before this version are not changed.
+- **A notification no longer leaves a copy in the Sent folder of the account it was sent from.**
+  A student who submitted found there one message for each notified grader, even when the
+  assignment hides the graders. Copies delivered before this version stay.
+- The README and `CLAUDE.md` said that delivery depends on `local/mail:usemail`. It depends on
+  reading mail, which `local/mail:viewmail` grants too: to stop deliveries, remove both.
+
 ### Changed
 
+- The privacy statement and the description of the *System sender account* setting say the above.
 - Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.

@@ -160,10 +160,21 @@ mutations/gates.conf           Mutation spec for the packaging guards (export-ig
   `local_mail/view.php:77` gates the whole app and `lib.php:122` hides the navbar envelope.
   So a skipped delivery to such a user is not a degraded experience, it is the only
   possible one.
-- **A recipient who cannot use mail in the course is skipped.** The predicate is the same
-  pair the recipient picker uses (active enrolment + `local/mail:usemail`), so the plugin
-  refuses exactly what the compose form refuses. This diverges from upstream, which wrote
-  the row and let it be invisible.
+- **A recipient who cannot read mail in the course is skipped.** The predicate is
+  `can_read_mail()`: active enrolment plus `local/mail:viewmail` or `local/mail:usemail`.
+  Reading is enough, so a frozen course still receives. This diverges from upstream, which
+  wrote the row and let it be invisible.
+- **The id of `userfrom` is not who the notification is from.** Core disguises a sender by
+  rewriting the name fields and the address and leaving the id: `mod_assign` under blind
+  marking, in both directions, and `badges_notify_badge_award()`. Local Mail shows the account
+  behind the id, so `is_disguised()` compares the object core handed over with that account and
+  sends a differing one down the placeholder path, before the self-notification check. Only
+  fields the object carries are compared: some senders pass a partial user. With no
+  `systemsender` the notification is skipped; never fall back to the real account.
+- **The sender's own row is marked `DELETED_FOREVER` right after `send()`.** The Sent folder
+  would otherwise list who was notified, graders included, to the student who submitted. Not
+  `DELETED_CONTENT`, which empties the message for the recipient too. Local Mail's privacy
+  provider still reports the row, because the user is the message's sender.
 - **Placeholder senders are substituted, not skipped.** Core sends many course-scoped
   notifications from noreply or support — course completion
   (`completion/completion_completion.php:191`), quiz submission confirmations

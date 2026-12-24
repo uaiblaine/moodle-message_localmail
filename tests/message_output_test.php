@@ -168,7 +168,7 @@ final class message_output_test extends \advanced_testcase {
         self::assertTrue($message->unread($this->recipient));
         self::assertFalse($message->starred($this->sender));
         self::assertFalse($message->starred($this->recipient));
-        self::assertEquals(message::NOT_DELETED, $message->deleted($this->sender));
+        self::assertEquals(message::DELETED_FOREVER, $message->deleted($this->sender));
         self::assertEquals(message::NOT_DELETED, $message->deleted($this->recipient));
         self::assertEquals([], $message->get_labels($this->sender));
         self::assertEquals([], $message->get_labels($this->recipient));
@@ -416,6 +416,182 @@ final class message_output_test extends \advanced_testcase {
         // Control: a different sender does deliver.
         self::assertTrue($this->processor->send_message($this->eventdata(['courseid' => $this->course->id])));
         self::assertEquals(1, $this->count_messages());
+    }
+
+    /**
+     * Returns copies of two users as core disguises them, keeping the id of the real account.
+     *
+     * The first is the clone mod_assign sends under blind marking, the second the object
+     * badges_notify_badge_award() builds from the administrator and the configured issuer.
+     *
+     * @param int $userid The real account.
+     * @return \stdClass[] The disguised senders, keyed by case.
+     */
+    private static function disguised(int $userid): array {
+        $participant = \core_user::get_user($userid);
+        $participant->firstname = 'Participant';
+        $participant->lastname = '5';
+        $participant->email = 'noreply@example.com';
+
+        $issuer = (object) ['id' => $userid, 'email' => \core_user::get_user($userid)->email, 'maildisplay' => true];
+        foreach (\core_user\fields::get_name_fields() as $field) {
+            $issuer->$field = '';
+        }
+        $issuer->firstname = 'Badge issuer';
+
+        return ['blind marking' => $participant, 'badge issuer' => $issuer];
+    }
+
+    /**
+     * Returns how many Local Mail rows name a user, as sender or recipient.
+     *
+     * @param int $userid User id.
+     * @return int Number of rows.
+     */
+    private static function count_rows_naming(int $userid): int {
+        global $DB;
+
+        return $DB->count_records('local_mail_message_users', ['userid' => $userid]);
+    }
+
+    /**
+     * A sender core renamed is never delivered under the real account.
+     *
+     * Core replaces the names and the address and leaves the id, so loading the account by
+     * its id would tell the recipient who hides behind the pseudonym.
+     *
+     * @return void
+     */
+    public function test_send_message_never_names_a_disguised_sender(): void {
+        // Both directions of blind marking: the student to a grader, and a grader to the student.
+        $pairs = ['to the student' => [$this->sender, $this->recipient], 'to the grader' => [$this->recipient, $this->sender]];
+        foreach ($pairs as $direction => [$from, $to]) {
+            foreach (self::disguised($from->id) as $case => $userfrom) {
+                message::delete_course_data($this->course->get_context());
+                $properties = [
+                    'courseid' => $this->course->id,
+                    'component' => 'mod_assign',
+                    'userto' => \core_user::get_user($to->id),
+                ];
+
+                // With no system sender account the notification is reported and skipped.
+                set_config('systemsender', '', 'message_localmail');
+                self::assertTrue($this->processor->send_message($this->eventdata($properties + ['userfrom' => $userfrom])));
+                $messages = $this->getDebuggingMessages();
+                $this->assertDebuggingCalled();
+                self::assertStringNotContainsString(fullname(\core_user::get_user($from->id)), $messages[0]->message);
+                self::assertEquals(0, $this->count_messages(), "$direction, $case, no system sender");
+
+                // With one, it stands in for the disguised account.
+                set_config('systemsender', 'admin', 'message_localmail');
+                self::assertTrue($this->processor->send_message($this->eventdata($properties + ['userfrom' => $userfrom])));
+                self::assertEquals(1, $this->count_messages(), "$direction, $case, system sender");
+                self::assertEquals(0, self::count_rows_naming($from->id), "$direction, $case");
+                self::assertEquals(1, self::count_rows_naming(get_admin()->id), "$direction, $case");
+
+                // Control: the same account undisguised is the sender.
+                $properties['userfrom'] = \core_user::get_user($from->id);
+                self::assertTrue($this->processor->send_message($this->eventdata($properties)));
+                self::assertEquals(2, $this->count_messages(), "$direction, $case, control");
+                self::assertEquals(1, self::count_rows_naming($from->id), "$direction, $case, control");
+            }
+        }
+    }
+
+    /**
+     * Each name field and the address is a disguise on its own, and a field the sender object lacks is not.
+     *
+     * Some senders hand over a partial user, which says nothing about the name.
+     *
+     * @return void
+     */
+    public function test_send_message_reads_a_missing_field_as_no_disguise(): void {
+        $partial = (object) ['id' => $this->sender->id, 'firstname' => $this->sender->firstname];
+        self::assertTrue($this->processor->send_message($this->eventdata([
+            'courseid' => $this->course->id,
+            'userfrom' => $partial,
+        ])));
+        self::assertEquals(1, $this->count_messages());
+        self::assertEquals(1, self::count_rows_naming($this->sender->id));
+
+        foreach ([...\core_user\fields::get_name_fields(), 'email'] as $field) {
+            $renamed = clone $partial;
+            $renamed->$field = 'Changed';
+            self::assertTrue($this->processor->send_message($this->eventdata([
+                'courseid' => $this->course->id,
+                'userfrom' => $renamed,
+            ])), $field);
+            $this->assertDebuggingCalled();
+            self::assertEquals(1, $this->count_messages(), $field);
+        }
+    }
+
+    /**
+     * A disguised sender who is also the recipient receives the notification from the system sender.
+     *
+     * An administrator awarded a badge is the case: the sender's id is theirs, the name is the issuer's.
+     *
+     * @return void
+     */
+    public function test_send_message_delivers_a_disguised_notification_to_the_account_behind_it(): void {
+        set_config('systemsender', 'admin', 'message_localmail');
+        $self = ['courseid' => $this->course->id, 'userto' => \core_user::get_user($this->recipient->id)];
+
+        // Control: undisguised, it is a self-notification.
+        $properties = $self + ['userfrom' => \core_user::get_user($this->recipient->id)];
+        self::assertTrue($this->processor->send_message($this->eventdata($properties)));
+        self::assertEquals(0, $this->count_messages());
+
+        $properties = $self + ['userfrom' => self::disguised($this->recipient->id)['badge issuer']];
+        self::assertTrue($this->processor->send_message($this->eventdata($properties)));
+        self::assertEquals((int) get_admin()->id, $this->delivered_message()->sender()->id);
+    }
+
+    /**
+     * The account a notification is sent from finds nothing in its Sent folder.
+     *
+     * Core notifies the graders of a submission in the student's name, so a copy there would
+     * list the graders to a student the assignment hides them from.
+     *
+     * @return void
+     */
+    public function test_send_message_leaves_no_copy_with_the_sender(): void {
+        $student = $this->recipient;
+        $grader = $this->sender;
+        self::assertTrue($this->processor->send_message($this->eventdata([
+            'courseid' => $this->course->id,
+            'component' => 'mod_assign',
+            'subject' => 'Submission',
+            'fullmessagehtml' => '<p>For the grader</p>',
+            'userfrom' => \core_user::get_user($student->id),
+            'userto' => \core_user::get_user($grader->id),
+        ])));
+
+        $sent = new message_search($student);
+        $sent->roles = [message::ROLE_FROM];
+        $trash = clone $sent;
+        $trash->deleted = true;
+        self::assertEquals(0, $sent->count());
+        self::assertEquals(0, $trash->count());
+
+        // The grader's copy is whole and still says who submitted.
+        $inbox = new message_search($grader);
+        $inbox->roles = [message::ROLE_TO];
+        self::assertEquals(1, $inbox->count());
+        $message = current($inbox->get(0, 1));
+        self::assertTrue($grader->can_view_message($message));
+        self::assertFalse($student->can_view_message($message));
+        self::assertEquals($student, $message->sender());
+        self::assertEquals('Submission', $message->subject);
+        self::assertEquals('<p>For the grader</p>', $message->content);
+
+        // Control: mail the student writes stays in the Sent folder.
+        $data = \local_mail\message_data::new($this->course, $student);
+        $data->to = [$grader];
+        $data->subject = 'Written by a person';
+        $data->content = 'Content';
+        message::create($data)->send(time());
+        self::assertEquals(1, $sent->count());
     }
 
     public function test_send_message_records_the_originating_component(): void {
